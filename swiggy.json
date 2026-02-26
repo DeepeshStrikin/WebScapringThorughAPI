@@ -1,0 +1,340 @@
+{
+  "name": "Swiggy Invoice Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "mode": "manual"
+      },
+      "id": "1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "format": "resolved",
+        "filters": {
+          "sender": "noreply@swiggy.in,orders@swiggy.in,support@swiggy.in",
+          "subject": "Order confirmed,Your Swiggy order,Swiggy,Instamart"
+        },
+        "options": {
+          "downloadAttachments": true,
+          "dataPropertyAttachmentsPrefixName": "attachment_",
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "2",
+      "name": "Get Swiggy Emails",
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "1",
+              "leftValue": "={{ $json.hasAttachments }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3",
+      "name": "Has Attachments?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract PDF attachments and process them\nconst items = [];\n\nfor (const item of $input.all()) {\n  const attachments = item.json.attachments || [];\n  \n  for (const attachment of attachments) {\n    if (attachment.name && attachment.name.toLowerCase().endsWith('.pdf')) {\n      // Extract order info from email content or attachment name\n      const emailDate = new Date(item.json.receivedDateTime);\n      const orderDate = emailDate.toISOString().split('T')[0]; // YYYY-MM-DD format\n      \n      // Try to extract amount from email subject or body\n      let amount = 'Unknown';\n      const subject = item.json.subject || '';\n      const bodyPreview = item.json.bodyPreview || '';\n      \n      // Look for amount patterns in subject and body\n      const amountPatterns = [\n        /₹\\s*(\\d+\\.?\\d*)/g,\n        /Rs\\.?\\s*(\\d+\\.?\\d*)/g,\n        /INR\\s*(\\d+\\.?\\d*)/g\n      ];\n      \n      const textToSearch = subject + ' ' + bodyPreview;\n      for (const pattern of amountPatterns) {\n        const matches = textToSearch.match(pattern);\n        if (matches && matches.length > 0) {\n          // Get the last match (usually the total amount)\n          const lastMatch = matches[matches.length - 1];\n          const numericAmount = lastMatch.replace(/[^\\d.]/g, '');\n          amount = `Rs${parseFloat(numericAmount).toFixed(2)}`;\n          break;\n        }\n      }\n      \n      // Get month name for folder creation\n      const monthNames = [\n        'January', 'February', 'March', 'April', 'May', 'June',\n        'July', 'August', 'September', 'October', 'November', 'December'\n      ];\n      const monthName = monthNames[emailDate.getMonth()];\n      \n      // Create new filename\n      const newFileName = `${orderDate}_${amount}.pdf`;\n      \n      items.push({\n        json: {\n          originalFileName: attachment.name,\n          newFileName: newFileName,\n          orderDate: orderDate,\n          amount: amount,\n          monthName: monthName,\n          emailSubject: subject,\n          attachmentData: attachment.data,\n          contentType: attachment.contentType || 'application/pdf'\n        },\n        binary: {\n          data: {\n            data: attachment.data,\n            mimeType: 'application/pdf',\n            fileName: newFileName\n          }\n        }\n      });\n    }\n  }\n}\n\nreturn items;"
+      },
+      "id": "4",
+      "name": "Process PDF Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "folder",
+        "operation": "create",
+        "name": "=FY 24-25_Swiggy Invoices",
+        "options": {
+          "parentId": {
+            "__rl": true,
+            "value": "root",
+            "mode": "list",
+            "cachedResultName": "/ (Root)"
+          }
+        }
+      },
+      "id": "5",
+      "name": "Create Main Folder",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "folder",
+        "operation": "create",
+        "name": "={{ $json.monthName }}",
+        "options": {
+          "parentId": {
+            "__rl": true,
+            "value": "={{ $('Create Main Folder').item(0).json.id }}",
+            "mode": "id"
+          }
+        }
+      },
+      "id": "6",
+      "name": "Create Month Folder",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "upload",
+        "fileName": "={{ $json.newFileName }}",
+        "binaryData": true,
+        "options": {
+          "parentId": {
+            "__rl": true,
+            "value": "={{ $('Create Month Folder').item(0).json.id }}",
+            "mode": "id"
+          }
+        }
+      },
+      "id": "7",
+      "name": "Upload to OneDrive",
+      "type": "n8n-nodes-base.microsoftOneDrive",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Summary of processed files\nconst processedFiles = $input.all().map(item => ({\n  fileName: item.json.newFileName,\n  monthFolder: item.json.monthName,\n  originalSubject: item.json.emailSubject,\n  status: 'Uploaded Successfully'\n}));\n\nreturn [{\n  json: {\n    totalProcessed: processedFiles.length,\n    files: processedFiles,\n    message: `Successfully processed ${processedFiles.length} Swiggy invoices`\n  }\n}];"
+      },
+      "id": "8",
+      "name": "Summary Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "1",
+              "leftValue": "={{ $json.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9",
+      "name": "Any PDFs Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    message: 'No PDF attachments found in Swiggy emails for the specified criteria.',\n    totalEmails: $('Get Swiggy Emails').all().length,\n    emailsWithAttachments: $('Has Attachments?').all().length\n  }\n}];"
+      },
+      "id": "10",
+      "name": "No PDFs Found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    message: 'No Swiggy emails found with attachments for the specified criteria.',\n    suggestion: 'Check email filters, date range, or try different search terms.'\n  }\n}];"
+      },
+      "id": "11",
+      "name": "No Emails with Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Swiggy Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Swiggy Emails": {
+      "main": [
+        [
+          {
+            "node": "Has Attachments?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Attachments?": {
+      "main": [
+        [
+          {
+            "node": "Process PDF Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Emails with Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process PDF Attachments": {
+      "main": [
+        [
+          {
+            "node": "Any PDFs Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Main Folder": {
+      "main": [
+        [
+          {
+            "node": "Create Month Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Month Folder": {
+      "main": [
+        [
+          {
+            "node": "Upload to OneDrive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to OneDrive": {
+      "main": [
+        [
+          {
+            "node": "Summary Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any PDFs Found?": {
+      "main": [
+        [
+          {
+            "node": "Create Main Folder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No PDFs Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

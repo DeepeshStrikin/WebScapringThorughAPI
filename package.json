@@ -1,0 +1,16 @@
+{
+  "name": "webscarping-through-api",
+  "version": "1.0.0",
+  "main": "extract_text_from_image.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "fs": "^0.0.1-security"
+  }
+}
